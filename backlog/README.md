@@ -8,6 +8,8 @@
 
 - [数据加载、存储与研究快照](data-loading-and-storage.md)：本会话已讨论的统一加载、Parquet 与 QuestDB、增量同步及价格口径。初步静态分析，仍需逐数据集深入。
 - [ML4T 配套库与模型](ml4t-libraries.md)：六个直接依赖、间接规格库及实际调用边界，待进一步研究各库源码。
+- [Data、Specs 与 Engineer 领域设计](data-specs-engineer.md)：按主项目锁定版本梳理采集、契约、特征和标签，并记录实际衔接及限制。
+- [数据类型、契约与研究产物](data-types-and-research-artifacts.md)：31 个书本数据集、spec 契约类别，以及案例产物和研究结论的存放方式。
 
 ## 后续研究清单
 
