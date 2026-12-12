@@ -26,9 +26,15 @@ the visible copy and affiliate links stay hand-edited.
     update_offerings.py --check    # exit 1 if the block is out of date
     update_offerings.py --print    # render to stdout, touch nothing
 
+The block also carries the free sessions that have already run, because their
+Maven pages keep taking registrations and send the recording: the same payload
+holds a moving window of recent ones, so they stay current with no second
+source and no hand-maintained list to go stale.
+
 Times come back as UTC instants and are rendered in both US Eastern, which is
 what every other channel says, and UTC, which a reader in any timezone can
-convert without knowing US daylight-saving rules.
+convert without knowing US daylight-saving rules. A past session renders as a
+date alone, since the clock time of something that has happened says nothing.
 """
 
 from __future__ import annotations
@@ -40,7 +46,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
@@ -54,6 +60,11 @@ _tag_spec = importlib.util.spec_from_file_location(
 marketing_links = importlib.util.module_from_spec(_tag_spec)
 _tag_spec.loader.exec_module(marketing_links)
 EASTERN = ZoneInfo("America/New_York")
+RESEARCH_SERIES_ID = "4a6aef"
+RESEARCH_SERIES_LESSONS = {"cf69b8", "b7d06f", "bb56cd"}
+TRADING_OFFER_START = datetime(2026, 11, 1, tzinfo=EASTERN)
+# ML4T-WS-50 was paused Dec 1 and resumed Dec 4 for the run's last week (Stefan).
+TRADING_OFFER_END = datetime(2026, 12, 13, tzinfo=EASTERN)
 USER_AGENT = "ml4t-readme-offerings"
 
 NEXT_DATA_RE = re.compile(
@@ -163,7 +174,7 @@ def collect(props: dict, now: datetime) -> tuple[list[dict], list[dict], list[di
     lessons = []
     for item in props.get("free_items", {}).get("items", []):
         start = parse_instant(item.get("start_datetime"))
-        if start is None or start <= now:
+        if item["slug"] == RESEARCH_SERIES_ID or start is None or start <= now:
             continue
         lessons.append(
             {
@@ -201,11 +212,19 @@ def collect(props: dict, now: datetime) -> tuple[list[dict], list[dict], list[di
         start = parse_instant(cohort.get("start_date"))
         if start is None or start <= now:
             continue
+        slug = course["course_slug"]
+        url = f"https://maven.com/stefan-jansen/{slug}"
+        if (
+            slug == "ml4t-ai-agents"
+            and start.astimezone(EASTERN).date() == date(2026, 12, 12)
+            and TRADING_OFFER_START <= now < TRADING_OFFER_END
+        ):
+            url += "?promoCode=ML4T-WS-50"
         cohorts.append(
             {
                 "title": course["course_name"],
-                "slug": course["course_slug"],
-                "url": f"https://maven.com/stefan-jansen/{course['course_slug']}",
+                "slug": slug,
+                "url": url,
                 "start": start,
                 "end": parse_instant(cohort.get("end_date")),
                 "format": course.get("course_format"),
@@ -249,6 +268,38 @@ def collect(props: dict, now: datetime) -> tuple[list[dict], list[dict], list[di
         sorted(cohorts, key=lambda x: x["start"]),
         sorted(standing, key=lambda x: x["title"]),
     )
+
+
+def recent_lessons(
+    props: dict, now: datetime, *, within_days: int = 120, limit: int = 3
+) -> list[dict]:
+    """The free sessions that have already run and still take registrations.
+
+    A past lesson page keeps taking registrations and sends the recording, so the
+    sessions that already happened are a signup route and not dead weight. Maven's
+    profile payload carries a moving window of free items, upcoming and recent
+    together, so this list stays current on the same daily refresh as the rest of
+    the block and never needs a second source.
+
+    Bounded twice, because an unbounded list would grow into a wall of links and an
+    old session's page sells a cohort that has since run: `within_days` drops the
+    stale ones, `limit` keeps the line readable.
+    """
+    out = []
+    for item in props.get("free_items", {}).get("items", []):
+        start = parse_instant(item.get("start_datetime"))
+        if item["slug"] == RESEARCH_SERIES_ID or start is None or start > now:
+            continue
+        if (now - start).days > within_days:
+            continue
+        out.append(
+            {
+                "title": item["title"],
+                "url": f"https://maven.com/p/{item['slug']}",
+                "start": start,
+            }
+        )
+    return sorted(out, key=lambda x: x["start"], reverse=True)[:limit]
 
 
 # A free lesson has no course slug to key on - Maven gives it an opaque one
@@ -296,7 +347,12 @@ def blurb_for(cohort: dict) -> str:
     return first.rstrip(".") + "."
 
 
-def render_all(lessons: list[dict], cohorts: list[dict], standing: list[dict]) -> str:
+def render_all(
+    lessons: list[dict],
+    cohorts: list[dict],
+    standing: list[dict],
+    recent: list[dict] | None = None,
+) -> str:
     """One table per theme, each followed by that theme's free sessions.
 
     The three tables this replaces were cut by scheduling mechanics - dated cohort,
@@ -310,7 +366,7 @@ def render_all(lessons: list[dict], cohorts: list[dict], standing: list[dict]) -
     column to find out they can.
     """
     by_theme: dict[str, dict[str, list]] = {
-        theme: {"offerings": [], "lessons": []} for theme in THEME_ORDER
+        theme: {"offerings": [], "lessons": [], "recent": []} for theme in THEME_ORDER
     }
 
     for item in standing:
@@ -343,6 +399,9 @@ def render_all(lessons: list[dict], cohorts: list[dict], standing: list[dict]) -
                 "url": item["url"],
                 "blurb": blurb_for(item),
             }
+        # A temporary cohort offer must survive the merge with other dates.
+        if "promoCode" in parse_qs(urlsplit(item["url"]).query):
+            row["url"] = item["url"]
         row["spans"].append(span(item["start"], item["end"]))
         row["starts"].append(item["start"])
     for row in merged.values():
@@ -357,11 +416,17 @@ def render_all(lessons: list[dict], cohorts: list[dict], standing: list[dict]) -
         by_theme[theme]["offerings"].append(row)
     for lesson in lessons:
         by_theme[theme_for_lesson(lesson["title"])]["lessons"].append(lesson)
+    for lesson in recent or []:
+        by_theme[theme_for_lesson(lesson["title"])]["recent"].append(lesson)
 
+    has_upcoming_series_lesson = any(
+        urlsplit(lesson["url"]).path.rsplit("/", 1)[-1] in RESEARCH_SERIES_LESSONS
+        for lesson in lessons
+    )
     out: list[str] = []
     for theme in THEME_ORDER:
         group = by_theme[theme]
-        if not group["offerings"] and not group["lessons"]:
+        if not group["offerings"] and not group["lessons"] and not group["recent"]:
             continue
         heading, standfirst = THEME_HEADINGS[theme]
         out += [f"### {heading}", "", standfirst, ""]
@@ -396,6 +461,37 @@ def render_all(lessons: list[dict], cohorts: list[dict], standing: list[dict]) -
                 "",
             ]
 
+        if group["recent"]:
+            past_links = []
+            for lesson in group["recent"]:
+                lesson_id = urlsplit(lesson["url"]).path.split("/")[2]
+                url = marketing_links.build(
+                    lesson["url"],
+                    "github",
+                    "readme",
+                    marketing_links.campaign_for_url(lesson["url"], lesson["start"]),
+                    "readme_recording_" + lesson_id,
+                )
+                day = lesson["start"].astimezone(EASTERN).strftime("%b %-d")
+                past_links.append(f"[{lesson['title']}]({url}) ({day})")
+            out += [
+                "**Recent sessions**, recording free on registration: " + " · ".join(past_links),
+                "",
+            ]
+
+    if has_upcoming_series_lesson:
+        series_url = marketing_links.build(
+            f"https://maven.com/lls/{RESEARCH_SERIES_ID}",
+            "github",
+            "readme",
+            f"lesson_{RESEARCH_SERIES_ID}",
+            f"readme_lesson_{RESEARCH_SERIES_ID}",
+        )
+        out += [
+            f"**Free lesson series:** [Build a Research Agent: Decisions, Workflows and Tools]({series_url})",
+            "",
+        ]
+
     if not out:
         out += [
             f"Nothing is on the calendar right now. [Courses and workshops]({COURSES_URL}) "
@@ -429,9 +525,17 @@ def tag_readme_urls(text: str, rendered_block: str) -> str:
         if parts.hostname not in {"maven.com", "ml4trading.io", "insights.ml4trading.io"}:
             return url
         path_id = re.sub(r"[^a-z0-9]+", "_", parts.path.lower()).strip("_") or "home"
+        # A placement tag written by hand outside the generated block is the only record of
+        # where a link sits, and two links to one path are two placements. Keep an explicit
+        # utm_content when the rendered block has no tag for this path, or every link to
+        # /primer/ reports as readme_resources_primer and the placements become one row.
+        own_content = parse_qs(parts.query).get("utm_content", [None])[0]
         campaign, content = planned.get(
             (parts.hostname, parts.path),
-            (marketing_links.campaign_for_url(url), "readme_resources_" + path_id),
+            (
+                marketing_links.campaign_for_url(url),
+                own_content or "readme_resources_" + path_id,
+            ),
         )
         return marketing_links.build(url, "github", "readme", campaign, content)
 
@@ -463,7 +567,7 @@ def main() -> int:
 
     now = datetime.now(UTC)
     lessons, cohorts, standing = collect(props, now)
-    allblock = render_all(lessons, cohorts, standing)
+    allblock = render_all(lessons, cohorts, standing, recent_lessons(props, now))
     allblock = tag_readme_urls(allblock, allblock)
 
     if args.show:
