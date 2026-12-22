@@ -40,3 +40,9 @@ book, intentional conventions, and existing notebook and artifact contracts inta
    scope, commands and actual results, execution environment, unverified cases,
    compatibility/data effects, risks, rollback and any separate deployment needed.
    Disclose AI assistance as CONTRIBUTING.md requires. A merged PR is not a deployment.
+6. Ordinary contribution commits and PR merges do not create release tags. If applicable,
+   track planned versions in the existing release tracker and use only the repository's
+   existing PR classification labels. Only an authorized maintainer should tag an exact
+   verified default-branch commit, following existing versioning and upstream release
+   practices; never overwrite a published tag. Release notes, rollback instructions and
+   deployment status are separate from merge or tag status.

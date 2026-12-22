@@ -42,6 +42,14 @@ Identify any regeneration, deployment or other follow-up separately; write "none
 when not applicable. Merge alone is not evidence of deployment or regeneration.
 -->
 
+## Release impact (if applicable)
+
+<!--
+State any release impact or reference an existing release tracker. Ordinary PRs do not
+require a tag. A formal release follows existing versioning and maintainer practices;
+merge, release notes, rollback instructions and deployment status remain distinct.
+-->
+
 ## AI tools
 
 <!--
