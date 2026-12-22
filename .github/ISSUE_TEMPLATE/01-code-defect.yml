@@ -46,6 +46,21 @@ body:
       description: "For anything numeric, say what establishes the expected value: a line of code, a printed formula, or a source."
     validations:
       required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and constraints
+      description: What may change, what must stay unchanged, and any relevant data or environment restrictions.
+  - type: input
+    id: environment
+    attributes:
+      label: Target environment
+      description: Relevant platform, Python version, dependency profile, or runtime.
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance and follow-up
+      description: Evidence that would resolve this issue; include any rebuild, artifact regeneration, or separate deployment needed. Say if none applies.
   - type: dropdown
     id: ai
     attributes:
