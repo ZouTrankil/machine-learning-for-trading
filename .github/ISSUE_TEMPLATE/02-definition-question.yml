@@ -35,6 +35,21 @@ body:
     attributes:
       label: Compatibility impact
       description: "Which columns, saved artifacts, or downstream notebooks change if you are right, and whether a stored result would have to be regenerated. Say so if you do not know."
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and constraints
+      description: What may change, what must stay unchanged, and any relevant data or environment restrictions.
+  - type: input
+    id: environment
+    attributes:
+      label: Target environment
+      description: Relevant platform, Python version, dependency profile, or runtime.
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance and follow-up
+      description: Evidence that would resolve this issue; include any rebuild, artifact regeneration, or separate deployment needed. Say if none applies.
   - type: dropdown
     id: ai
     attributes:
